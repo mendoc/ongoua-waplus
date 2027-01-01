@@ -1,9 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { createTransaction, respond } from "../../lib/transactions.mjs";
 
 export default async (request, context) => {
   try {
     const { device, receipt, amount } = context.params;
-    const id = new URL(request.url).searchParams.get("id") ?? crypto.randomUUID();
+    const id = new URL(request.url).searchParams.get("id") ?? randomUUID();
 
     const blocking = await createTransaction(device, {
       id,
