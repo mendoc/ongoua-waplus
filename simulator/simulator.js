@@ -1,6 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
 import {
   getFirestore,
+  connectFirestoreEmulator,
   doc,
   updateDoc,
   onSnapshot,
@@ -21,6 +22,9 @@ import {
   // Initialize Firebase
   const app = initializeApp(firebaseConfig);
   const db = getFirestore(app);
+  if (["localhost", "127.0.0.1"].includes(location.hostname)) {
+    connectFirestoreEmulator(db, "127.0.0.1", 8085);
+  }
   let transaction = null;
   const toast = _("ion-toast");
   let unsub = null;

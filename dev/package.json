@@ -1,0 +1,14 @@
+{
+  "name": "ongoua-waplus-dev",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "services": "node services.mjs",
+    "browser": "node whatsapp.mjs",
+    "test": "node test.mjs"
+  },
+  "devDependencies": {
+    "firebase-tools": "^14.27.0",
+    "puppeteer-core": "^26.3.0"
+  }
+}

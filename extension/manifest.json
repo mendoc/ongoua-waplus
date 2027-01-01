@@ -3,7 +3,7 @@
   "name": "Ongoua WAPlus",
   "description": "Une extension Google Chrome pour ajouter des fonctionnalités supplémentaires à WhatsApp Web.",
   "version": "1.00.00",
-  "permissions": ["scripting", "activeTab"],
+  "permissions": ["scripting", "activeTab", "storage"],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'"
   },
@@ -11,6 +11,7 @@
     {
       "matches": ["https://web.whatsapp.com/*"],
       "js": ["scripts/content.js"],
+      "css": ["styles/dialog.css"],
       "run_at": "document_idle"
     }
   ],
@@ -18,7 +19,9 @@
     {
       "resources": [
         "scripts/config.js",
+        "scripts/dialog.js",
         "scripts/images.js",
+        "scripts/transfers.js",
         "scripts/utils.js",
         "scripts/inject.js",
         "scripts/firebase-config.js",

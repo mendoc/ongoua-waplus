@@ -1,268 +1,117 @@
 (async () => {
-  const configURL = chrome.runtime.getURL("scripts/config.js");
-  const imagesURL = chrome.runtime.getURL("scripts/images.js");
-  const utilsURL = chrome.runtime.getURL("scripts/utils.js");
-  const firebaseConfigURL = chrome.runtime.getURL("scripts/firebase-config.js");
-  const firebaseAppURL = chrome.runtime.getURL("scripts/firebase-app.js");
-  const firebaseFirestoreURL = chrome.runtime.getURL(
-    "scripts/firebase-firestore.js"
-  );
+  const load = (name) => import(chrome.runtime.getURL(`scripts/${name}.js`));
 
-  const { firebaseConfig } = await import(firebaseConfigURL);
-  const { initializeApp } = await import(firebaseAppURL);
-  const { getFirestore, onSnapshot, doc } = await import(firebaseFirestoreURL);
-  const { config } = await import(configURL);
-  const { images } = await import(imagesURL);
-  const {
-    updateDialogFields,
-    validateNumber,
-    closeDialog,
-    injectScript,
-    sendMessage,
-    addMenuItem,
-    isValidAmount,
-    activateSendButton,
-  } = await import(utilsURL);
+  const { firebaseConfig } = await load("firebase-config");
+  const { initializeApp } = await load("firebase-app");
+  const { getFirestore, connectFirestoreEmulator, onSnapshot, doc } =
+    await load("firebase-firestore");
+  const { config } = await load("config");
+  const { openMoneyDialog } = await load("dialog");
+  const { createTransfers } = await load("transfers");
+  const { validateNumber, formatNumber, injectScript, sendMessage, addMenuItem } =
+    await load("utils");
 
   const app = initializeApp(firebaseConfig);
   const db = getFirestore(app);
-  let debugMode = true;
-  let amountToSend = 0;
-  let receiptPhoneNumber = "";
-  let currentChatId;
-  let paneSideVisible = false;
-  let currentUser = "";
-  let unsub;
-  let timeoutID = undefined;
 
-  if (!debugMode) console.log = () => {};
+  // Réglages de développement, absents en usage normal (voir dev/browser.mjs)
+  const { dev } = await chrome.storage.local.get("dev");
+  const baseUrl = dev?.backendUrl ?? config.backendUrl;
+  if (dev?.firestoreEmulator) {
+    const { host, port } = dev.firestoreEmulator;
+    connectFirestoreEmulator(db, host, port);
+    console.warn(`Mode développement : ${baseUrl}, Firestore ${host}:${port}`);
+  }
+
+  // Fenêtre ouverte, s'il y en a une. Le suivi continue quand elle est fermée.
+  let dialog;
+  let dismissed = false;
+
+  const transfers = createTransfers({
+    baseUrl,
+    config,
+    storage: chrome.storage.local,
+    watch: (user, onData, onError) =>
+      onSnapshot(
+        doc(db, "transactions", user),
+        (snapshot) => onData(snapshot.data(), snapshot.metadata.fromCache),
+        onError
+      ),
+    sendMessage,
+    onStatus(status, transfer) {
+      // Fenêtre fermée par l'utilisateur : on ne la rouvre que pour un résultat
+      if (!dialog && dismissed && ["pending", "progress"].includes(status)) return;
+      dialog ??= openDialog(transfer);
+      dialog.setStatus(status, describe(transfer));
+      if (status === "ok") {
+        const shown = dialog;
+        setTimeout(() => shown === dialog && shown.close(), 3 * 1000);
+      }
+    },
+  });
+
+  const describe = ({ amount, receipt }) =>
+    `${amount.toLocaleString("fr-FR")} F CFA au ${formatNumber(receipt)}`;
+
+  // Le destinataire est figé à l'ouverture, même si la conversation change.
+  function openDialog({ chatId, receipt }) {
+    dismissed = false;
+    const user = currentUser;
+    return openMoneyDialog({
+      receipt: formatNumber(receipt),
+      onSend: (amount) =>
+        transfers.start({ user, chatId, receipt, amount: Number(amount) }),
+      onUnblock: async () => {
+        if (await transfers.unblock(user)) dialog?.showForm();
+      },
+      onClose: () => {
+        dialog = undefined;
+        dismissed = true;
+      },
+    });
+  }
 
   function sendMoney() {
-    console.log("Envoi de l'argent en cours ...");
-    console.log("amount to send:", amountToSend);
-    console.log("receipt phone number:", receiptPhoneNumber);
-    showProgressDialog();
-
-    timeoutID = setTimeout(() => {
-      showProgressDialog("timeout");
-    }, 60 * 1000);
-
-    const baseUrl = "https://ongoua-waplus.netlify.app";
-    const URL = `${baseUrl}/${currentUser}/${receiptPhoneNumber}/${amountToSend}`;
-
-    fetch(URL, { method: "POST" })
-      .then((res) => {
-        return res.json();
-      })
-      .then((data) => {
-        listenTransaction();
-      })
-      .catch((err) => {
-        console.warn(err);
-        showProgressDialog("error");
-      });
+    if (dialog) return;
+    dismissed = false;
+    // Un transfert est déjà suivi : on montre où il en est
+    if (transfers.show()) return;
+    dialog = openDialog({ chatId: currentChatId, receipt: receiptPhoneNumber });
   }
 
-  async function cancelTransaction() {
-    console.log("Annulation de la transaction ...");
+  let currentUser = "";
+  let currentChatId = "";
+  let receiptPhoneNumber = "";
 
-    const baseUrl = "https://ongoua-waplus.netlify.app";
-    const URL = `${baseUrl}/cancel/${currentUser}`;
-
-    await fetch(URL).catch((err) => {
-      console.warn(err);
-      showProgressDialog("error");
-    });
-  }
-
-  function listenTransaction() {
-    unsub = onSnapshot(doc(db, "transactions", currentUser), async (d) => {
-      console.log(d.id, d.data());
-      if (!d.exists()) return;
-      const tx = d.data();
-
-      if (tx && tx.status) {
-        if (tx.status != "pending" && typeof timeoutID === "number") {
-          console.log("Annulation du timeout");
-          clearTimeout(timeoutID);
-          timeoutID = undefined;
-        }
-        showProgressDialog(tx.status);
-        if (
-          tx.amount == amountToSend &&
-          tx.status === "ok" &&
-          tx.receipt == receiptPhoneNumber
-        ) {
-          console.log("Argent envoyé");
-          stopListenTransaction();
-          setTimeout(closeDialog, 3 * 1000);
-          const msg = tx.sms
-            ? tx.sms
-            : `Vous avez envoyé ${tx.amount}F au ${tx.receipt}`;
-          sendMessage(msg, currentChatId);
-        }
-      }
-    });
-  }
-
-  function stopListenTransaction() {
-    if (!unsub) return;
-    console.log("stop listening...");
-    unsub();
-    unsub = null;
-  }
-
-  function showProgressDialog(status = "pending") {
-    let title = "";
-    let subtitle = "";
-    let icon = images.loading;
-    // On crée la div de chargement
-    let loadingBlock = document.querySelector(".progress-block");
-    if (!loadingBlock) {
-      console.log("Creation de loadingBlock...");
-      loadingBlock = document.createElement("DIV");
-      loadingBlock.classList.add("progress-block");
-      loadingBlock.style = config.loadingBlockStyle;
-
-      const dialogHeader = document.querySelector(config.dialogHeaderSelector);
-      if (!dialogHeader) return;
-      dialogHeader.nextElementSibling.appendChild(loadingBlock);
-
-      loadingBlock.innerHTML = `<span class="dialog-title" style=" color: var(--primary); font-size: 20px; font-weight: 500; "></span><span class="dialog-icon"></span><span class="dialog-subtitle" style=" margin-top: 5%; ">${subtitle}</span> <span class="btn-retry" style="visibility: hidden; margin-top: 5%; padding: 8px 12px; background-color: rgb(240, 242, 245); color: #54656f; font-size: 15px; border-radius: 42px; cursor: pointer;">Réessayer</span>`;
-
-      // Evenement : revenir a la boite de dialogue au click sur Annuler
-      loadingBlock
-        .querySelector(".btn-retry")
-        .addEventListener("click", hideProgressDialog);
-
-      // On cache le bouton Envoyer
-      dialogHeader.nextElementSibling.nextElementSibling.style =
-        "display: none;";
-    }
-    loadingBlock.querySelector(".btn-retry").style.visibility = "hidden";
-
-    switch (status) {
-      case "pending":
-        title = "Traitement en attente";
-        subtitle = "Veuillez finaliser la procédure sur votre téléphone";
+  // Écoute les messages du script injecté
+  window.addEventListener("message", (event) => {
+    if (event.source !== window) return;
+    switch (event.data?.type) {
+      case "USER":
+        currentUser = event.data.user;
+        if (currentUser) transfers.resume(currentUser);
+        else console.warn("Numéro du compte introuvable");
         break;
-      case "progress":
-        title = "Traitement en cours";
-        subtitle = "Traitement en cours sur le téléphone";
-        break;
-      case "cancel":
-        title = "Transaction annulée";
-        subtitle = "La transaction a été annulée";
-        icon = images.cancel
-        break;
-      case "ok":
-        title = "Transaction effectuée";
-        subtitle = "La transaction a été effectuée avec succès";
-        icon = images.ok
-        break;
-      case "error":
-        title = "Traitement échoué";
-        subtitle =
-          "Une erreur s'est produite lors du traitement de la transaction";
-        icon = images.error
-        loadingBlock.querySelector(".btn-retry").style.visibility = "visible";
-        cancelTransaction();
-        // stopListenTransaction();
-        break;
-      case "timeout":
-        title = "Traitement trop long";
-        subtitle = "Le traitement a pris trop de temps. Veuillez réessayer.";
-        icon = images.timeout
-        loadingBlock.querySelector(".btn-retry").style.visibility = "visible";
-        cancelTransaction();
-        // stopListenTransaction();
-        break;
-      default:
+      case "CHAT_CHANGED":
+        currentChatId = event.data.chatId;
+        // Vide pour un groupe ou un numéro non gabonais
+        receiptPhoneNumber = validateNumber(event.data.phone);
         break;
     }
+  });
 
-    loadingBlock.querySelector(".dialog-title").textContent = title;
-    loadingBlock.querySelector(".dialog-icon").innerHTML = icon;
-    loadingBlock.querySelector(".dialog-subtitle").textContent = subtitle;
+  let injected = false;
+  function onDOMChange() {
+    if (!injected && document.querySelector(config.appReadySelector)) {
+      injected = true;
+      injectScript();
+    }
+    if (receiptPhoneNumber) addMenuItem(sendMoney);
   }
 
-  function hideProgressDialog() {
-    // Suppression du loading
-    document
-      .querySelector('div[role="dialog"] > div div.progress-block')
-      .remove();
-
-    // Affichage du bouton Envoyer
-    document.querySelector(
-      config.dialogHeaderSelector
-    ).nextElementSibling.nextElementSibling.style = "display: flex;";
-
-    stopListenTransaction();
-  }
-
-  var observer = new MutationObserver(listenDOMInsertions);
-  observer.observe(document.querySelector("body"), {
+  new MutationObserver(onDOMChange).observe(document.body, {
     childList: true,
     subtree: true,
   });
-
-  function listenDOMInsertions(mutationsList) {
-    for (var mutation of mutationsList) {
-      if (mutation.addedNodes.length > 0) {
-        const targetEl = mutation.addedNodes[0];
-        const classes = targetEl.classList?.value || "";
-        //   console.log("classes", `#${targetEl.id}`, classes);
-        const paneSide = document.querySelector("#pane-side");
-        const inputAmountEl = document.querySelector(".input-amount");
-
-        if (!inputAmountEl) {
-          stopListenTransaction();
-        }
-
-        if (paneSide && !paneSideVisible) {
-          paneSideVisible = true;
-          injectScript();
-          console.log("Init ...");
-        }
-
-        // On verifie si c'est le bouton "+" qui a été cliqué
-        if (classes.includes("_ak4w")) {
-          if (receiptPhoneNumber != "") addMenuItem(targetEl);
-        } else if (classes.includes(config.dialogClasses)) {
-          updateDialogFields(targetEl, receiptPhoneNumber, validateAmount);
-        }
-      }
-    }
-  }
-
-  function validateAmount(event) {
-    if (isValidAmount(event.target.value)) {
-      amountToSend = event.target.value;
-      activateSendButton(true, sendMoney);
-    } else {
-      activateSendButton(false, sendMoney);
-    }
-  }
-
-  // Écoute les messages du script injecté
-  window.addEventListener(
-    "message",
-    function (event) {
-      switch (event.data.type) {
-        case "USER":
-          console.log("content.js: Current user", event.data.user);
-          currentUser = event.data.user;
-          break;
-        case "CHAT_CHANGED":
-          console.log("content.js: Chat changé", event.data.contact);
-          currentChatId = event.data.contact;
-          receiptPhoneNumber = "";
-          if (currentChatId.server.includes("g.us")) return;
-          receiptPhoneNumber = validateNumber(currentChatId.user);
-          console.log("receiptPhoneNumber", receiptPhoneNumber);
-          break;
-      }
-    },
-    false
-  );
+  onDOMChange();
 })();

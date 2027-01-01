@@ -1,45 +1,23 @@
-import { initializeApp } from "firebase/app";
-import { getFirestore, setDoc, doc } from "firebase/firestore";
-
-const firebaseConfig = {
-  apiKey: "AIzaSyAv7GsdNRBtVl7cDtSxnZzI0En3GA69wGQ",
-  authDomain: "enonce-4c66f.firebaseapp.com",
-  databaseURL: "https://enonce-4c66f.firebaseio.com",
-  projectId: "enonce-4c66f",
-  storageBucket: "enonce-4c66f.firebasestorage.app",
-  messagingSenderId: "708241487718",
-  appId: "1:708241487718:web:623c6846f18a7423347aa7",
-  measurementId: "G-RYJY9RQGNG",
-};
+import { cancelTransaction, respond } from "../../lib/transactions.mjs";
 
 export default async (request, context) => {
   try {
     const { device } = context.params;
+    const params = new URL(request.url).searchParams;
 
-    console.log(context);
-
-    const app = initializeApp(firebaseConfig);
-    const db = getFirestore(app);
-
-    await setDoc(doc(db, "transactions", device), {});
-
-    return Response.json(
-      {
-        message: `Transaction de ${device} annulée.`,
-      },
-      {
-        headers: {
-          "Access-Control-Allow-Origin": "*",
-        },
-      }
-    );
+    const kept = await cancelTransaction(device, {
+      id: params.get("id"),
+      force: params.get("force") === "1",
+    });
+    if (kept) {
+      return respond(
+        { message: "Transaction non annulable.", transaction: { id: kept.id, status: kept.status } },
+        409
+      );
+    }
+    return respond({ message: `Transaction de ${device} annulée.` });
   } catch (error) {
-    return Response.json(
-      { message: error.toString() },
-      {
-        status: 500,
-      }
-    );
+    return respond({ message: error.toString() }, 500);
   }
 };
 

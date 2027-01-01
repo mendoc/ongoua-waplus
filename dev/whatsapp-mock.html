@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<!-- Imitation minimale de WhatsApp Web : uniquement ce que l'extension utilise. -->
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <title>WhatsApp (simulé)</title>
+    <script>
+      const listeners = [];
+      const sent = [];
+      const wid = (user, server) => ({ user, server, _serialized: `${user}@${server}` });
+      const modules = {
+        WAWebCollections: {
+          Chat: {
+            on: (_event, cb) => listeners.push(cb),
+            get: (id) => ({ id }),
+          },
+        },
+        WAWebUserPrefsMeUser: { getMaybeMePnUser: () => wid("24100000001", "c.us") },
+        WAWebLidMigrationUtils: { toPn: () => undefined },
+        WAWebSendTextMsgChatAction: {
+          sendTextMsgToChat: async (chat, text) => {
+            if (mock.failSend) throw new Error("envoi refusé (test)");
+            sent.push({ to: chat.id, text });
+          },
+        },
+      };
+      window.require = (name) => modules[name];
+
+      function add(html) {
+        const template = document.createElement("template");
+        template.innerHTML = html.trim();
+        return document.body.appendChild(template.content.firstChild);
+      }
+
+      window.mock = {
+        sent,
+        ready: () => listeners.length > 0,
+        showPane: () => {
+          add('<div id="pane-side"></div>');
+          const main = add(
+            '<div id="main"><footer><button aria-haspopup="menu" aria-expanded="false">+</button><div contenteditable="true"><p><br></p></div></footer></div>'
+          );
+          main.querySelector("button").addEventListener("click", mock.toggleMenu);
+        },
+        // phone : numéro associé à une conversation identifiée par un LID
+        openChat(user, server = "c.us", phone) {
+          const contact = { phoneNumber: phone && wid(phone, "c.us") };
+          listeners.forEach((cb) => cb({ active: true, id: wid(user, server), contact }));
+        },
+        toggleMenu() {
+          const button = document.querySelector("#main footer button");
+          const open = button.getAttribute("aria-expanded") === "true";
+          button.setAttribute("aria-expanded", String(!open));
+          if (open) {
+            document.querySelector("[role=menu]").parentElement.remove();
+            // Comme WhatsApp : le curseur revient dans la zone de message, sans le focus
+            const composer = document.querySelector("#main footer p");
+            setTimeout(() => getSelection().collapse(composer, 0), 50);
+            return;
+          }
+          const item = (label) =>
+            `<button role="menuitem" aria-label="${label}"><div><span aria-hidden="true"><svg viewBox="0 0 24 24"><title>icône</title></svg></span></div><div><span>${label}</span></div></button>`;
+          add(
+            `<div><div role="menu"><div>${["Document", "Contact", "Sondage"].map(item).join("")}</div></div></div>`
+          );
+        },
+      };
+    </script>
+  </head>
+  <body></body>
+</html>

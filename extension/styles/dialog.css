@@ -1,0 +1,112 @@
+.waplus-dialog {
+  --waplus-bg: #fff;
+  --waplus-text: #111b21;
+  --waplus-muted: #54656f;
+  --waplus-field: #f0f2f5;
+  --waplus-accent: #1daa61;
+  --waplus-error: #c4183c;
+  width: min(420px, 90vw);
+  margin: auto;
+  padding: 24px;
+  border: none;
+  border-radius: 16px;
+  background: var(--waplus-bg);
+  color: var(--waplus-text);
+  font: inherit;
+  font-size: 15px;
+}
+.dark .waplus-dialog {
+  --waplus-bg: #1d1f1f;
+  --waplus-text: #e9edef;
+  --waplus-muted: #aebac1;
+  --waplus-field: #2e2f2f;
+  --waplus-error: #fb7185;
+}
+.waplus-dialog::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+.waplus-dialog [hidden] {
+  display: none;
+}
+.waplus-dialog h1 {
+  margin: 0 0 16px;
+  font-size: 20px;
+  font-weight: 500;
+}
+.waplus-receipt {
+  padding: 6px 12px;
+  border-radius: 42px;
+  background: var(--waplus-field);
+}
+.waplus-form label {
+  display: block;
+  margin-top: 20px;
+  color: var(--waplus-muted);
+}
+.waplus-amount {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--waplus-muted);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--waplus-text);
+  font: inherit;
+  font-size: 17px;
+}
+.waplus-amount:focus-visible {
+  outline: 2px solid var(--waplus-accent);
+  outline-offset: -1px;
+}
+.waplus-error {
+  min-height: 20px;
+  margin: 8px 0 0;
+  color: var(--waplus-error);
+}
+.waplus-progress {
+  text-align: center;
+}
+.waplus-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 110px;
+}
+.waplus-subtitle {
+  margin: 12px 0 0;
+  color: var(--waplus-muted);
+}
+.waplus-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+.waplus-actions button {
+  padding: 10px 20px;
+  border: none;
+  border-radius: 24px;
+  background: transparent;
+  color: var(--waplus-text);
+  font: inherit;
+  cursor: pointer;
+}
+.waplus-actions button:hover {
+  background: var(--waplus-field);
+}
+.waplus-actions .waplus-send,
+.waplus-actions .waplus-retry {
+  background: var(--waplus-accent);
+  color: #fff;
+}
+.waplus-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.waplus-menu-item:hover {
+  background: rgb(128 128 128 / 15%) !important;
+}
+.waplus-summary {
+  margin: -8px 0 0;
+}

@@ -1,62 +1,46 @@
-window.Store = Object.assign({}, window.require("WAWebCollections"));
-window.Store.User = window.require("WAWebUserPrefsMeUser");
-window.Store.MsgKey = window.require("WAWebMsgKey");
-window.Store.SendMessage = window.require("WAWebSendMsgChatAction");
+// Exécuté dans le contexte de la page : accès aux modules internes de WhatsApp.
+(() => {
+  // L'extension a pu être rechargée sans que la page le soit
+  if (window.__waplusInjected) return;
+  window.__waplusInjected = true;
 
-const currentAccount = window.Store.User.getMe();
-if (currentAccount) {
-  window.postMessage({ type: "USER", user: currentAccount.user }, "*");
-}
+  const { Chat } = window.require("WAWebCollections");
+  const { getMaybeMePnUser } = window.require("WAWebUserPrefsMeUser");
+  const { toPn } = window.require("WAWebLidMigrationUtils");
+  const { sendTextMsgToChat } = window.require("WAWebSendTextMsgChatAction");
 
-window.Store.Chat.on("change:active", (chat) => {
-  if (!chat.active) return;
-  window.postMessage(
-    { type: "CHAT_CHANGED", contact: chat.id },
-    "*"
-  );
-  console.log("[inject.js]: Conversation changée", chat);
-});
+  // Une conversation est identifiée par un numéro (c.us), un groupe (g.us) ou
+  // un identifiant interne (lid) à partir duquel on retrouve le numéro.
+  function getPhone(chat) {
+    if (chat.id.server === "c.us") return chat.id.user;
+    if (chat.id.server !== "lid") return "";
+    return (chat.contact?.phoneNumber ?? toPn(chat.id))?.user ?? "";
+  }
 
-// Écoute les messages du script de contenu
-window.addEventListener(
-  "message",
-  function (event) {
-    if (event.data.type === "TX_OK") {
-      console.log("[inject.js]: Envoie du SMS de confirmation", event.data);
-      sendMessage(event.data.chatId, event.data.content);
-    }
-  },
-  false
-);
+  window.postMessage({ type: "USER", user: getMaybeMePnUser()?.user ?? "" }, "*");
 
-async function sendMessage(chatId, content, options = {}) {
-  const chat = window.Store.Chat.get(chatId._serialized) 
-  const meUser = window.Store.User.getMaybeMeUser();
-  const newId = await window.Store.MsgKey.newId();
-
-  const newMsgId = new window.Store.MsgKey({
-    from: meUser,
-    to: chat.id,
-    id: newId,
-    participant: undefined,
-    selfDir: "out",
+  Chat.on("change:active", (chat) => {
+    if (!chat.active) return;
+    window.postMessage(
+      { type: "CHAT_CHANGED", chatId: chat.id._serialized, phone: getPhone(chat) },
+      "*"
+    );
   });
 
-  const message = {
-    ...options,
-    id: newMsgId,
-    ack: 0,
-    body: content,
-    from: meUser,
-    to: chat.id,
-    local: true,
-    self: "out",
-    t: parseInt(new Date().getTime() / 1000),
-    isNewMsg: true,
-    type: "chat",
-  };
-
-  console.log("[inject.js] Envoi du message...");
-  await window.Store.SendMessage.addAndSendMsgToChat(chat, message);
-  return window.Store.Msg.get(newMsgId._serialized);
-}
+  // Écoute les messages du script de contenu
+  window.addEventListener("message", async (event) => {
+    if (event.source !== window || event.data?.type !== "TX_OK") return;
+    const { id, chatId, content } = event.data;
+    console.log("[inject.js]: Envoi du SMS de confirmation");
+    let ok = true;
+    try {
+      const chat = Chat.get(chatId);
+      if (!chat) throw new Error("Conversation introuvable");
+      await sendTextMsgToChat(chat, content, {});
+    } catch (error) {
+      ok = false;
+      console.warn("[inject.js]: Message de confirmation non envoyé", error);
+    }
+    window.postMessage({ type: "TX_SENT", id, ok }, "*");
+  });
+})();
